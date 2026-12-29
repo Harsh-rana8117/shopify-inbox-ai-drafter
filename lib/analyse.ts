@@ -43,9 +43,14 @@ const TERMS: Term[] = [
   },
 ];
 
+/** Parts of a question the page may still answer when an ingredient or topic isn't on it. */
+const OTHER_ASK = /\bhow (big|often|many (pumps|drops|times))\b|\bhow much (is|are|does|do|for|it)\b|\bprice|\bcost|\bcheaper\b|\bsize\b|patch test|\b(ok|okay|can i|should i|do i)\b[^.?!]*\b(use|put|apply)\b/i;
+
 const NUT_QUESTION = /\bnuts?\b|almond|walnut|cashew|pecan|pistachio|hazelnut|macadamia/i;
 /** Worth naming to anyone asking about nuts. */
 const NUT_RELATED = ["almond", "macadamia", "peanut", "shea butter", "coconut"];
+
+const NUTS = ["almond", "macadamia", "peanut"];
 
 const TOPICS: { label: string; ask: RegExp }[] = [
   { label: "shipping", ask: /\bship(s|ping|ped)?\b|deliver/i },
@@ -103,6 +108,13 @@ function shopperProductWords(text: string, product: Product): string | null {
   return first && !first.fits ? first.word : null;
 }
 
+/** The page's own "free from" wording for an ingredient, if it has any. */
+function freeClaim(label: string, product: Product): string | null {
+  const words = label === "fragrance" ? "(?:fragrance|perfume)" : label;
+  const claim = new RegExp(`\\b${words}s?[- ]free\\b|\\bfree (?:from|of) ${words}s?\\b|\\bno (?:added )?${words}s?\\b${label === "fragrance" ? "|\\bunscented\\b" : ""}`, "i");
+  return `${product.allergens} ${product.description}`.match(claim)?.[0] ?? null;
+}
+
 export function analyse(question: Question, product: Product): Analysis {
   const text = question.text;
   const ingredients = product.ingredients.split(/,\s*/);
@@ -113,11 +125,14 @@ export function analyse(question: Question, product: Product): Analysis {
   const warnings: string[] = [];
   const flagged = new Set<string>();
   const mustMention: Analysis["mustMention"] = [];
+  let settled = false; // the page says something about what was asked
+  let gap = false; // something asked isn't on the page
   const seen = new Set<string>();
 
-  const reportListed = (term: Term, hits: string[]) => {
+  const reportListed = (term: Term, hits: string[], answers = true) => {
     if (seen.has(term.label)) return;
     seen.add(term.label);
+    if (answers) settled = true;
     hits.forEach((h) => flagged.add(h));
     findings.push(`LISTED: ${term.label} is in the ingredient list as "${hits.join('", "')}".`);
     mustMention.push({ label: term.label, pattern: term.ask.source + "|" + term.page.source });
@@ -133,6 +148,13 @@ export function analyse(question: Question, product: Product): Analysis {
       reportListed(term, hits);
       continue;
     }
+    const claim = freeClaim(term.label, product);
+    if (claim) {
+      settled = true;
+      findings.push(`PAGE CLAIM: the page says "${claim}". You can repeat that wording.`);
+      continue;
+    }
+    gap = true;
     findings.push(
       `NOT LISTED: ${term.label} does not appear in the ingredient list. Say it "isn't listed"; do not promise the product is free from it.`,
     );
@@ -151,20 +173,24 @@ export function analyse(question: Question, product: Product): Analysis {
   if (asksNuts) {
     for (const term of TERMS.filter((t) => NUT_RELATED.includes(t.label))) {
       const hits = matching(term.page);
-      if (hits.length) reportListed(term, hits);
+      // Shea and coconut are worth naming, but they don't answer "is it nut-free?".
+      if (hits.length) reportListed(term, hits, NUTS.includes(term.label));
     }
   }
   const nutStatement = /\b(tree )?nuts?\b|peanut/i.test(product.allergens);
   if (asksNuts && !nutStatement) {
+    gap = true;
     findings.push("UNKNOWN: the page says nothing about nut cross-contact or shared facilities. Say so.");
     warnings.push("This page says nothing about nut cross-contact or shared facilities.");
   }
   if (asksNuts && nutStatement) {
+    settled = true;
     findings.push(`ALLERGEN STATEMENT covers nuts: "${product.allergens}" The reply must mention this.`);
     if (/facility/i.test(product.allergens)) mustMention.push({ label: "the shared nut facility", pattern: "facility|made (in|where)" });
   }
   const animal = /\bvegan\b/i.test(text) ? matching(/cera alba|\bmel\b|lanolin|propolis/i) : [];
   if (animal.length) {
+    settled = true;
     animal.forEach((a) => flagged.add(a));
     findings.push(`ANIMAL-DERIVED: ${animal.join(", ")}, so this product isn't vegan.`);
   }
@@ -175,6 +201,7 @@ export function analyse(question: Question, product: Product): Analysis {
   }
 
   const notOnPage = TOPICS.filter((t) => t.ask.test(animal.length ? text.replace(/vegan/gi, "") : text)).map((t) => t.label);
+  if (notOnPage.length) gap = true;
   if (notOnPage.length) findings.push(`NOT ON PAGE: ${notOnPage.join("; ")}. Offer to check with the merchant.`);
 
   const askedSizes = [...text.matchAll(/(\d+(?:\.\d+)?)\s?(ml|g)\b/gi)].map((m) => `${m[1]} ${m[2].toLowerCase()}`);
@@ -192,7 +219,9 @@ export function analyse(question: Question, product: Product): Analysis {
     warnings.unshift(`The shopper says “${words}”, but this question is linked to ${product.title}.`);
     mustMention.push({ label: `the product name, ${product.title}`, pattern: product.title.replace(/[^\w ]/g, ".") });
   }
+  const pageSilent = gap && !settled && !OTHER_ASK.test(text);
+  if (pageSilent) findings.push('PAGE SILENT: the page answers none of this question. Set status "needs_merchant" and use the fixed sentence.');
   if (safety) warnings.push("Allergy or safety question. Read the draft closely before sending.");
 
-  return { findings, warnings, notOnPage, flagged: [...flagged], mustMention, productMismatch: !!words, safety };
+  return { findings, warnings, notOnPage, flagged: [...flagged], mustMention, productMismatch: !!words, safety, settled, pageSilent };
 }

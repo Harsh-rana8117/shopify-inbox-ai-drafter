@@ -4,7 +4,16 @@ import { parse } from "csv-parse/sync";
 import type { Product, Question } from "./types";
 
 const PRODUCTS_CSV = "Shopify Dev Store Product Pages (catalog snapshot, 16 Nov 2026).csv";
-const QUESTIONS_CSV = "Shopify Inbox Shopper Questions (19 Oct - 16 Nov 2026).csv";
+
+/**
+ * The deployed page is a public demo. It shows the 20 held-out questions and keeps nothing:
+ * no files, no pilot events. `next dev` runs the pilot, with the 120 questions and the event log.
+ */
+export const LIVE = process.env.NODE_ENV === "production";
+
+const QUESTIONS_CSV = LIVE
+  ? "Shopify Inbox Held-out Questions (names removed).csv"
+  : "Shopify Inbox Shopper Questions (19 Oct - 16 Nov 2026).csv";
 
 function readCsv(file: string): Record<string, string>[] {
   const text = readFileSync(path.join(/* turbopackIgnore: true */ process.cwd(), file), "utf8");

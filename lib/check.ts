@@ -53,6 +53,7 @@ export function checkReply(reply: string, question: Question, product: Product, 
   }
 
   for (const { label, pattern } of analysis.mustMention) {
+    if (new RegExp(`(?:${pattern})[^.,;]{0,25}(?:isn't|aren't|not) listed`, "i").test(text)) problems.push(`Says ${label} isn't listed, but the page lists it.`);
     if (!new RegExp(pattern, "i").test(text)) problems.push(`Doesn't mention ${label}.`);
   }
   if (analysis.safety && !/manufacturer|merchant|doctor|dermatologist|healthcare|pediatrician|check with/i.test(text)) {

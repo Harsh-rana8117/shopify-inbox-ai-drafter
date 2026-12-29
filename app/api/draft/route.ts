@@ -1,11 +1,11 @@
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { analyse } from "@/lib/analyse";
-import { findQuestion } from "@/lib/catalog";
+import { findQuestion, LIVE } from "@/lib/catalog";
 import { checkReply } from "@/lib/check";
 import { drafter } from "@/lib/model";
 import { capture, once, pilotOn, saveDraft, savedDrafts } from "@/lib/pilot";
-import { buildPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
+import { buildPrompt, HONEST_UNKNOWN, SYSTEM_PROMPT } from "@/lib/prompt";
 import type { DraftResult, Question, Status } from "@/lib/types";
 
 export const maxDuration = 120;
@@ -35,9 +35,14 @@ export async function POST(request: Request) {
 
   // The pilot flag comes before everything else: if it's off, no draft and no event.
   if (!(await pilotOn())) return fail("The reply drafter is off for this store.", 403);
-  const done = await once(found.question.id, () => draftOnce(request, found, body.data));
+  // The public page takes no instructions, so visitors can't use the model for anything else.
+  const ask = LIVE ? { questionId: body.data.questionId } : body.data;
+  const done = await once(found.question.id, () => draftOnce(request, found, ask));
   return done ?? fail("A draft for this question is already being written.", 409);
 }
+
+/** Live drafts are kept in memory only, so repeat visits don't use up the model's free requests. */
+const liveDrafts = new Map<string, DraftResult>();
 
 /** The tracking plan counts one draft per question, so a second request gets the same draft back. */
 async function draftOnce(
@@ -45,12 +50,14 @@ async function draftOnce(
   { question, product }: NonNullable<ReturnType<typeof findQuestion>>,
   ask: z.infer<typeof bodySchema>,
 ) {
-  const saved = savedDrafts()[question.id];
+  const live = liveDrafts.get(question.id);
+  if (live) return Response.json(live);
+  const saved = LIVE ? undefined : savedDrafts()[question.id];
   if (saved?.logged) return Response.json(saved.result);
   if (saved) return logDraft(question, saved.result); // written earlier, but PostHog never confirmed it
 
   const ai = drafter();
-  if (!ai) return fail("The model isn't set up. Add OPENROUTER_DRAFTER_MODEL and its key to .env.local, then restart the server.", 500);
+  if (!ai) return fail("The model isn't set up. Add OPENROUTER_DRAFTER_MODEL and its key to the environment, then restart the app.", 500);
   const analysis = analyse(question, product);
   const prompt = buildPrompt(question, product, analysis, ask);
 
@@ -65,6 +72,10 @@ async function draftOnce(
       abortSignal: AbortSignal.any([request.signal, AbortSignal.timeout(55_000)]),
     });
     console.log(`Drafted ${question.id} with ${ai.name}`);
+    // The page can't answer: always the exact sentence, whatever the model wrote around it.
+    if (analysis.pageSilent || (output.status === "needs_merchant" && !analysis.settled)) {
+      return { ...output, status: "needs_merchant" as const, reply: HONEST_UNKNOWN, factsUsed: [], problems: [] };
+    }
     return { ...output, problems: checkReply(output.reply, question, product, analysis) };
   };
 
@@ -107,6 +118,10 @@ async function draftOnce(
       ],
     };
     if (!result.reply) throw new Error("The model returned an empty reply");
+    if (LIVE) {
+      liveDrafts.set(question.id, result);
+      return Response.json(result);
+    }
     saveDraft(question.id, result);
     return await logDraft(question, result);
   } catch (error) {

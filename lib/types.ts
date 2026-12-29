@@ -26,6 +26,10 @@ export type Analysis = {
   mustMention: { label: string; pattern: string }[];
   productMismatch: boolean;
   safety: boolean;
+  /** The page lists, warns about or makes a claim on something the shopper asked about. */
+  settled: boolean;
+  /** The page answers none of the question, so only the fixed "I'll check" reply is allowed. */
+  pageSilent: boolean;
 };
 
 export type Status = "answered" | "partly_answered" | "needs_merchant";

@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { analyse } from "@/lib/analyse";
-import { findQuestion, questions } from "@/lib/catalog";
+import { findQuestion, LIVE, questions } from "@/lib/catalog";
 import { pilotOn, savedDrafts, suggestions } from "@/lib/pilot";
 import Drafter, { type Item } from "./Drafter";
 
@@ -13,5 +13,6 @@ export default async function Page() {
     const { warnings, flagged, safety } = analyse(q, found.product);
     return [{ question: q, product: found.product, warnings, flagged, safety }];
   });
-  return <Drafter items={items} pilotOn={on} saved={on ? savedDrafts() : {}} suggestions={on ? suggestions() : {}} />;
+  const pilot = on && !LIVE;
+  return <Drafter items={items} live={LIVE} pilotOn={on} saved={pilot ? savedDrafts() : {}} suggestions={pilot ? suggestions() : {}} />;
 }

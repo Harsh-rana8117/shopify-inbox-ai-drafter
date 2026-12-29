@@ -24,6 +24,7 @@ button:disabled { cursor: default; }
 .app { display: grid; grid-template: 56px minmax(0, 1fr) / 340px minmax(0, 1fr) 340px; height: 100dvh; }
 .topbar { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr minmax(0, 520px) 1fr; align-items: center; gap: 16px; padding: 0 16px; color: #fff; }
 .topbar strong { font-weight: 650; white-space: nowrap; }
+.demo { justify-self: end; text-align: right; font-size: 13px; color: #d4d4d4; }
 .search { position: relative; display: block; color: #b5b5b5; }
 .search .icon { position: absolute; left: 10px; top: 9px; }
 .search input { width: 100%; height: 36px; padding: 0 12px 0 36px; border: 1px solid #5c5c5c; border-radius: 10px; background: #303030; color: #fff; }
@@ -131,6 +132,7 @@ button:disabled { cursor: default; }
 .field:focus-within { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
 .field textarea { flex: 1; min-width: 0; max-height: 130px; padding: 6px 8px; border: 0; outline: 0; background: none; resize: none; field-sizing: content; font-size: 15px; line-height: 1.45; }
 .field textarea::placeholder { color: var(--muted); }
+.field-note { flex: 1; align-self: center; padding: 0 8px; }
 .send { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 10px; background: #303030; color: #fff; }
 .send:hover:not(:disabled) { background: #000; }
 .send:disabled { background: #d4d4d4; }
@@ -162,8 +164,9 @@ button:disabled { cursor: default; }
 }
 @keyframes slide { from { transform: translateX(100%); } }
 @media (max-width: 760px) {
-  .app { grid-template-columns: minmax(0, 1fr); }
-  .topbar { grid-template-columns: auto minmax(0, 1fr); padding: 0 12px; gap: 12px; }
+  .app { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .topbar { grid-template-columns: auto minmax(0, 1fr); min-height: 56px; padding: 10px 12px; gap: 8px 12px; }
+  .demo { grid-column: 1 / -1; justify-self: start; text-align: left; }
   .list { border-right: 0; border-top-right-radius: 12px; }
   .thread, .thread-open .list { display: none; }
   .thread-open .thread { display: grid; border-top-left-radius: 12px; }

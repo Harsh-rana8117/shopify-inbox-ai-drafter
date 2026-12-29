@@ -27,6 +27,7 @@ const SUGGESTIONS = ["Make it shorter", "Warmer tone", "Use simpler words"];
 type Props = {
   item: Item;
   chat: Chat;
+  live: boolean;
   pilotOn: boolean;
   suggestion?: Suggestion;
   onSend: (instruction?: string) => void;
@@ -40,7 +41,7 @@ type Props = {
   onShowProduct: () => void;
 };
 
-export default function Thread({ item, chat, pilotOn, suggestion, onSend, onRetry, onStop, onEdit, onDecide, onNext, onRestore, onBack, onShowProduct }: Props) {
+export default function Thread({ item, chat, live, pilotOn, suggestion, onSend, onRetry, onStop, onEdit, onDecide, onNext, onRestore, onBack, onShowProduct }: Props) {
   const { question, product, warnings } = item;
   const [message, setMessage] = useState("");
   const latest = useRef<HTMLDivElement>(null);
@@ -137,7 +138,7 @@ export default function Thread({ item, chat, pilotOn, suggestion, onSend, onRetr
             </div>
           )}
           <div className="field">
-            <textarea
+            {live ? <p className="field-note muted">The draft uses only this product page.</p> : <textarea
               rows={1}
               maxLength={300}
               value={message}
@@ -150,7 +151,7 @@ export default function Thread({ item, chat, pilotOn, suggestion, onSend, onRetr
                   submit();
                 }
               }}
-            />
+            />}
             {chat.pending ? (
               <button type="button" className="button" onClick={onStop}>Stop</button>
             ) : hasDraft ? (

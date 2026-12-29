@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { findQuestion } from "@/lib/catalog";
+import { findQuestion, LIVE } from "@/lib/catalog";
 import { capture, once, pilotOn, savedDrafts } from "@/lib/pilot";
 import type { Outcome } from "@/lib/types";
 
@@ -12,6 +12,7 @@ const fail = (error: string, status: number) => Response.json({ error }, { statu
 
 /** Logs what the merchant did with a draft. Each draft gets exactly one outcome. */
 export async function POST(request: Request) {
+  if (LIVE) return fail("This page is a demo, so nothing is sent or logged.", 403);
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail("The reply is empty or too long. Fix it and try again.", 400);
   const body = parsed.data;

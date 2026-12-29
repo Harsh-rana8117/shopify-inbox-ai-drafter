@@ -19,8 +19,9 @@ const fromSaved = (saved: Record<string, SavedDraft>): Record<string, Chat> =>
       .map(([id, d]) => [id, { turns: [{ kind: "draft", result: d.result, text: d.sentText ?? d.result.reply, outcome: d.outcome }] }]),
   );
 
-export default function Drafter({ items, pilotOn, saved, suggestions }: {
+export default function Drafter({ items, live, pilotOn, saved, suggestions }: {
   items: Item[];
+  live: boolean; // the public demo, where nothing is sent or logged
   pilotOn: boolean;
   saved: Record<string, SavedDraft>;
   suggestions: Record<string, Suggestion>;
@@ -89,6 +90,11 @@ export default function Drafter({ items, pilotOn, saved, suggestions }: {
   /** Logs the merchant's decision. The server works out whether the text was edited. */
   async function decide(action: "send" | "discard") {
     const id = selectedId;
+    if (live) {
+      const draft = lastDraft(chat)!;
+      const sent = draft.text === draft.result.reply ? "ai_draft_sent_unchanged" : "ai_draft_sent_edited";
+      return changeDraft(id, { outcome: action === "discard" ? "ai_draft_discarded" : sent });
+    }
     patch(id, (c) => ({ ...c, saving: true, saveError: undefined }));
     try {
       const res = await fetch("/api/outcome", {
@@ -120,6 +126,7 @@ export default function Drafter({ items, pilotOn, saved, suggestions }: {
           <input type="search" aria-label="Search conversations" placeholder="Search" value={search}
             onChange={(e) => { setSearch(e.target.value); setThreadOpen(false); }} />
         </label>
+        {live && <span className="demo">Demo store. Nothing is sent to shoppers.</span>}
       </header>
 
       <nav className="list" aria-label="Conversations">
@@ -158,6 +165,7 @@ export default function Drafter({ items, pilotOn, saved, suggestions }: {
         key={selectedId}
         item={item}
         chat={chat}
+        live={live}
         pilotOn={pilotOn}
         suggestion={suggestions[selectedId]}
         onSend={(instruction) => send(instruction)}
