@@ -2,7 +2,7 @@
 
 A merchant inbox page that drafts replies to shopper questions, using only the facts on the linked product page. The merchant reads every draft, then sends, edits or discards it.
 
-**Live page:** not deployed yet. The link will go here.
+**Live page:** https://shopify-inbox-ai-drafter-lac.vercel.app
 
 **Launch decision: STOP.** Read the [ship-or-stop memo](ship-or-stop-memo.md). The live page is a demo for one dev store, not a launch. It shows 20 held-out questions, sends nothing to shoppers and logs no pilot events.
 
