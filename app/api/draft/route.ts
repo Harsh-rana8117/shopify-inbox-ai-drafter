@@ -1,21 +1,13 @@
-import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { analyse } from "@/lib/analyse";
 import { findQuestion } from "@/lib/catalog";
 import { checkReply } from "@/lib/check";
+import { drafter } from "@/lib/model";
 import { buildPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import type { DraftResult, Status } from "@/lib/types";
 
 export const maxDuration = 120;
-
-// Free models are often rate-limited, so OpenRouter tries these in order.
-// Set OPENROUTER_MODEL in .env.local to put a different model first.
-const MODELS = [
-  process.env.OPENROUTER_MODEL || "z-ai/glm-5.3:free",
-  "particle-ai/particle-1:free",
-  "nvidia/nemotron-3.5-super-vl:free",
-];
 
 const FIELDS = ["title", "type", "price", "size", "description", "ingredients", "allergens", "usage"] as const;
 const draftSchema = z.object({
@@ -34,8 +26,8 @@ const bodySchema = z.object({
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
 export async function POST(request: Request) {
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) return fail("OPENROUTER_API_KEY is missing. Add it to .env.local and restart the server.", 500);
+  const ai = drafter();
+  if (!ai) return fail("No AI key found. Add GOOGLE_GENERATIVE_AI_API_KEY to .env.local and restart the server.", 500);
 
   // The question and product page always come from the CSVs, never the browser.
   const body = bodySchema.safeParse(await request.json().catch(() => null));
@@ -46,11 +38,10 @@ export async function POST(request: Request) {
   const { question, product } = found;
   const analysis = analyse(question, product);
   const prompt = buildPrompt(question, product, analysis, body.data);
-  const model = createOpenRouter({ apiKey }).chat(MODELS[0], { models: MODELS });
 
   const generate = async (text: string) => {
     const { output, response } = await generateText({
-      model,
+      model: ai.model,
       system: SYSTEM_PROMPT,
       prompt: text,
       output: Output.object({ schema: draftSchema }),
@@ -59,7 +50,8 @@ export async function POST(request: Request) {
       abortSignal: AbortSignal.any([request.signal, AbortSignal.timeout(55_000)]),
     });
     console.log(`Drafted ${question.id} with ${response.modelId}`);
-    return { ...output, problems: checkReply(output.reply, question, product, analysis) };
+    const model = ai.name === "openrouter" ? response.modelId : ai.name;
+    return { ...output, model, problems: checkReply(output.reply, question, product, analysis) };
   };
 
   try {
@@ -90,6 +82,7 @@ export async function POST(request: Request) {
     if (!toConfirm.length) toConfirm.push(...analysis.notOnPage);
 
     const result: DraftResult = {
+      model: draft.model,
       status,
       reply: draft.reply.trim(),
       factsUsed,

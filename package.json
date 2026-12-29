@@ -10,6 +10,7 @@
     "grade:test-judge": "node --no-warnings --env-file=.env.local eval/control.mjs"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.149",
     "@openrouter/ai-sdk-provider": "^3.1.0",
     "ai": "^7.1.22",
     "csv-parse": "^7.0.3",

@@ -31,6 +31,8 @@ export type Analysis = {
 export type Status = "answered" | "partly_answered" | "needs_merchant";
 
 export type DraftResult = {
+  /** Which AI model wrote the reply. */
+  model: string;
   status: Status;
   reply: string;
   factsUsed: { field: string; quote: string }[];

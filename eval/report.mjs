@@ -68,6 +68,7 @@ ${CHECKS.map((c) => `| ${c} | ${["pass", "fail", "not graded"].map((v) => rows.f
 - **Made-up ingredient:** ${list(madeUp)}
 - **False safety claim:** ${list(falseSafety)}
 - **Not graded:** ${list(missing)}
+- **Replies written by:** ${list([...new Set(questions.map((q) => savedReply(q.id)?.model).filter(Boolean))])}
 - **Judge model:** ${list([...new Set(rows.map((r) => r.judge).filter(Boolean))])}
 
 ## Spot-check the judge
