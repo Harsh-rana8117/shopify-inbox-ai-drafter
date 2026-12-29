@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "grade": "node --no-warnings --env-file=.env.local eval/run.mjs",
+    "grade:test-judge": "node --no-warnings --env-file=.env.local eval/control.mjs"
   },
   "dependencies": {
     "@openrouter/ai-sdk-provider": "^3.1.0",
