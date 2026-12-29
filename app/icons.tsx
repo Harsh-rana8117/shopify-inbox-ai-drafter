@@ -6,7 +6,6 @@ const PATHS = {
   alert: "M10 6.5v4m0 2.8v.2M10 2.8 2.6 16.2h14.8L10 2.8Z",
   tag: "M3.5 4.5v5l7 7 6-6-7-7h-5a1 1 0 0 0-1 1ZM7 7v.1",
   check: "m4.5 10.5 3.5 3.5 7.5-8",
-  copy: "M7.5 7.5h8v8h-8zM12.5 7.5v-3h-8v8h3",
 };
 
 export function Icon({ name }: { name: keyof typeof PATHS }) {

@@ -1,36 +1,46 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { DraftResult, Status } from "@/lib/types";
+import type { DraftResult, Outcome, Status, Suggestion } from "@/lib/types";
 import type { Item } from "./Drafter";
 import { Icon } from "./icons";
 
 export type Turn =
   | { kind: "request"; text: string }
-  | { kind: "draft"; result: DraftResult; text: string; copied?: boolean };
-export type Chat = { turns: Turn[]; pending?: boolean; error?: string; lastRequest?: string };
+  | { kind: "draft"; result: DraftResult; text: string; outcome?: Outcome };
+export type Chat = { turns: Turn[]; pending?: boolean; error?: string; lastRequest?: string; saving?: boolean; saveError?: string };
 
 const STATUS: Record<Status, string> = {
   answered: "Answered by the page",
   partly_answered: "Partly answered",
   needs_merchant: "Needs the merchant",
 };
+export const OUTCOME: Record<Outcome, string> = {
+  ai_draft_sent_unchanged: "Sent unchanged",
+  ai_draft_sent_edited: "Sent with edits",
+  ai_draft_discarded: "Discarded",
+};
+// The pilot's tracking plan allows one draft per question, so asking for another version is off.
+const REVISIONS = false;
 const SUGGESTIONS = ["Make it shorter", "Warmer tone", "Use simpler words"];
 
 type Props = {
   item: Item;
   chat: Chat;
+  pilotOn: boolean;
+  suggestion?: Suggestion;
   onSend: (instruction?: string) => void;
   onRetry: () => void;
   onStop: () => void;
   onEdit: (text: string) => void;
-  onCopy: () => void;
+  onDecide: (action: "send" | "discard") => void;
+  onNext?: () => void;
   onRestore: (turn: number) => void;
   onBack: () => void;
   onShowProduct: () => void;
 };
 
-export default function Thread({ item, chat, onSend, onRetry, onStop, onEdit, onCopy, onRestore, onBack, onShowProduct }: Props) {
+export default function Thread({ item, chat, pilotOn, suggestion, onSend, onRetry, onStop, onEdit, onDecide, onNext, onRestore, onBack, onShowProduct }: Props) {
   const { question, product, warnings } = item;
   const [message, setMessage] = useState("");
   const latest = useRef<HTMLDivElement>(null);
@@ -91,7 +101,7 @@ export default function Thread({ item, chat, onSend, onRetry, onStop, onEdit, on
                 {turn.kind === "request" ? (
                   <p className="bubble">{turn.text}</p>
                 ) : n === lastDraft ? (
-                  <DraftCard turn={turn} busy={!!chat.pending} onEdit={onEdit} onCopy={onCopy} />
+                  <DraftCard turn={turn} busy={!!chat.pending || !!chat.saving} error={chat.saveError} suggestion={suggestion} onEdit={onEdit} onDecide={onDecide} onNext={onNext} />
                 ) : (
                   <div className="earlier">
                     <p>{turn.text}</p>
@@ -116,7 +126,8 @@ export default function Thread({ item, chat, onSend, onRetry, onStop, onEdit, on
         </div>
       </div>
 
-      <form className="composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      {!pilotOn && <p className="off muted">The reply drafter is off for this store.</p>}
+      {pilotOn && (REVISIONS || !hasDraft) && <form className="composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <div className="column">
           {hasDraft && (
             <div className="chips">
@@ -149,18 +160,21 @@ export default function Thread({ item, chat, onSend, onRetry, onStop, onEdit, on
             )}
           </div>
         </div>
-      </form>
+      </form>}
     </main>
   );
 }
 
-function DraftCard({ turn, busy, onEdit, onCopy }: {
+function DraftCard({ turn, busy, error, suggestion, onEdit, onDecide, onNext }: {
   turn: Extract<Turn, { kind: "draft" }>;
   busy: boolean;
+  error?: string;
+  suggestion?: Suggestion;
   onEdit: (text: string) => void;
-  onCopy: () => void;
+  onDecide: (action: "send" | "discard") => void;
+  onNext?: () => void;
 }) {
-  const { result, text, copied } = turn;
+  const { result, text, outcome } = turn;
   return (
     <section className={`draft-card ${busy ? "busy" : ""}`} aria-label="Draft reply">
       <div className="draft-head">
@@ -171,7 +185,7 @@ function DraftCard({ turn, busy, onEdit, onCopy }: {
         className="draft-text"
         aria-label="Edit the draft reply"
         value={text}
-        readOnly={busy}
+        readOnly={busy || !!outcome}
         rows={Math.ceil(text.length / 70) + 1}
         onChange={(e) => onEdit(e.target.value)}
       />
@@ -190,11 +204,39 @@ function DraftCard({ turn, busy, onEdit, onCopy }: {
           <ul>{result.factsUsed.map((f, n) => <li key={n}><b>{f.field}:</b> {f.quote}</li>)}</ul>
         </details>
       )}
+      {suggestion && !outcome && (
+        <div className="suggestion">
+          <h3>Claude suggests: {suggestion.edited ? "send with edits" : "send unchanged"}</h3>
+          {suggestion.edited && (
+            <>
+              <p>{suggestion.reason}</p>
+              <blockquote>{suggestion.text}</blockquote>
+              <button type="button" className="button" disabled={busy || text === suggestion.text} onClick={() => onEdit(suggestion.text)}>
+                {text === suggestion.text ? "Wording copied" : "Use this wording"}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {error && <p className="draft-warnings" role="alert">{error}</p>}
       <div className="draft-foot">
-        <p className="muted">Click the text to edit it.</p>
-        <button type="button" className="button primary" disabled={busy || !text.trim()} onClick={onCopy}>
-          <Icon name={copied ? "check" : "copy"} /> {copied ? "Copied" : "Copy reply"}
-        </button>
+        {outcome ? (
+          <>
+            <span className={`badge ${outcome}`} role="status">{OUTCOME[outcome]}</span>
+            {onNext && <button type="button" className="button primary" onClick={onNext}>Next draft</button>}
+          </>
+        ) : (
+          <>
+            <p className="muted">Click the text to edit it.</p>
+            <button type="button" className="button" disabled={busy}
+              onClick={() => window.confirm("Discard this draft? You can't undo this.") && onDecide("discard")}>
+              Discard
+            </button>
+            <button type="button" className="button primary" disabled={busy || !text.trim()} onClick={() => onDecide("send")}>
+              {text === result.reply ? "Send unchanged" : "Send with edits"}
+            </button>
+          </>
+        )}
       </div>
     </section>
   );

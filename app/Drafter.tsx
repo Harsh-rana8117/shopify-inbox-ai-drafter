@@ -1,20 +1,32 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { Product, Question } from "@/lib/types";
+import type { Outcome, Product, Question, SavedDraft, Suggestion } from "@/lib/types";
 import { Icon } from "./icons";
 import ProductPanel from "./ProductPanel";
-import Thread, { formatDate, type Chat } from "./Thread";
+import Thread, { formatDate, OUTCOME, type Chat } from "./Thread";
 
 export type Item = { question: Question; product: Product; warnings: string[]; flagged: string[]; safety: boolean };
 
 const EMPTY: Chat = { turns: [] };
-const FILTERS = { all: "All", safety: "Allergy & safety", drafted: "Drafted" };
+const FILTERS = { all: "All", safety: "Allergy & safety", review: "To review" };
 type Filter = keyof typeof FILTERS;
 
-export default function Drafter({ items }: { items: Item[] }) {
+const fromSaved = (saved: Record<string, SavedDraft>): Record<string, Chat> =>
+  Object.fromEntries(
+    Object.entries(saved)
+      .filter(([, d]) => d.logged)
+      .map(([id, d]) => [id, { turns: [{ kind: "draft", result: d.result, text: d.sentText ?? d.result.reply, outcome: d.outcome }] }]),
+  );
+
+export default function Drafter({ items, pilotOn, saved, suggestions }: {
+  items: Item[];
+  pilotOn: boolean;
+  saved: Record<string, SavedDraft>;
+  suggestions: Record<string, Suggestion>;
+}) {
   const [selectedId, setSelectedId] = useState(items[0].question.id);
-  const [chats, setChats] = useState<Record<string, Chat>>({});
+  const [chats, setChats] = useState(() => fromSaved(saved));
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [threadOpen, setThreadOpen] = useState(false); // small screens
@@ -26,10 +38,17 @@ export default function Drafter({ items }: { items: Item[] }) {
   const patch = (id: string, change: (c: Chat) => Chat) => setChats((all) => ({ ...all, [id]: change(all[id] ?? EMPTY) }));
   const lastDraft = (c?: Chat) => c?.turns.findLast((t) => t.kind === "draft");
 
+  const toReview = (i: Item) => {
+    const draft = lastDraft(chats[i.question.id]);
+    return !!draft && !draft.outcome;
+  };
+  const at = items.indexOf(item);
+  const next = [...items.slice(at + 1), ...items.slice(0, at)].find(toReview);
+
   const term = search.trim().toLowerCase();
   const visible = items.filter((i) => {
     if (filter === "safety" && !i.safety) return false;
-    if (filter === "drafted" && !lastDraft(chats[i.question.id])) return false;
+    if (filter === "review" && !toReview(i)) return false;
     return `${i.question.id} ${i.question.text} ${i.product.title}`.toLowerCase().includes(term);
   });
 
@@ -56,25 +75,33 @@ export default function Drafter({ items }: { items: Item[] }) {
     } catch (e) {
       const error = controller.signal.aborted
         ? "Stopped. No new draft was made."
-        : e instanceof Error && !(e instanceof TypeError) && e.message
-          ? e.message
-          : "Couldn't reach the app's server. Check that it's running, then try again.";
+        : message(e);
       patch(id, (c) => ({ ...c, pending: false, error }));
     }
   }
 
-  const changeDraft = (change: { text?: string; copied?: boolean }) =>
-    patch(selectedId, (c) => {
+  const changeDraft = (id: string, change: { text?: string; outcome?: Outcome }) =>
+    patch(id, (c) => {
       const at = c.turns.findLastIndex((t) => t.kind === "draft");
       return { ...c, turns: c.turns.map((t, n) => (n === at && t.kind === "draft" ? { ...t, ...change } : t)) };
     });
 
-  async function copy() {
+  /** Logs the merchant's decision. The server works out whether the text was edited. */
+  async function decide(action: "send" | "discard") {
+    const id = selectedId;
+    patch(id, (c) => ({ ...c, saving: true, saveError: undefined }));
     try {
-      await navigator.clipboard.writeText(lastDraft(chat)!.text);
-      changeDraft({ copied: true });
-    } catch {
-      patch(selectedId, (c) => ({ ...c, error: "Your browser blocked copying. Select the reply text and copy it instead." }));
+      const res = await fetch("/api/outcome", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ questionId: id, action, text: lastDraft(chat)!.text }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      changeDraft(id, { outcome: data.outcome });
+      patch(id, (c) => ({ ...c, saving: false }));
+    } catch (e) {
+      patch(id, (c) => ({ ...c, saving: false, saveError: message(e) }));
     }
   }
 
@@ -113,7 +140,9 @@ export default function Drafter({ items }: { items: Item[] }) {
                   <span className="row-tags">
                     <span className="muted">{question.id}</span>
                     {safety && <span className="badge safety">Allergy or safety</span>}
-                    {c?.pending ? <span className="badge working">Drafting</span> : draft && <span className="badge answered">{draft.copied ? "Copied" : "Drafted"}</span>}
+                    {c?.pending ? <span className="badge working">Drafting</span> : draft && (
+                      draft.outcome ? <span className={`badge ${draft.outcome}`}>{OUTCOME[draft.outcome]}</span> : <span className="badge">To review</span>
+                    )}
                   </span>
                 </button>
               </li>
@@ -121,7 +150,7 @@ export default function Drafter({ items }: { items: Item[] }) {
           })}
         </ul>
         {!visible.length && (
-          <p className="none">{term ? `No conversations match “${search}”.` : "No drafts yet. Open a conversation and draft a reply."}</p>
+          <p className="none">{term ? `No conversations match “${search}”.` : "No drafts are waiting for review."}</p>
         )}
       </nav>
 
@@ -129,14 +158,17 @@ export default function Drafter({ items }: { items: Item[] }) {
         key={selectedId}
         item={item}
         chat={chat}
+        pilotOn={pilotOn}
+        suggestion={suggestions[selectedId]}
         onSend={(instruction) => send(instruction)}
         onRetry={() => send(chat.lastRequest, true)}
         onStop={() => requests.current[selectedId]?.abort()}
-        onEdit={(text) => changeDraft({ text, copied: false })}
-        onCopy={copy}
+        onEdit={(text) => changeDraft(selectedId, { text })}
+        onDecide={decide}
+        onNext={next && (() => select(next.question.id))}
         onRestore={(n) => patch(selectedId, (c) => {
           const turn = c.turns[n];
-          return turn.kind === "draft" ? { ...c, turns: [...c.turns, { ...turn, copied: false }] } : c;
+          return turn.kind === "draft" ? { ...c, turns: [...c.turns, turn] } : c;
         })}
         onBack={() => setThreadOpen(false)}
         onShowProduct={() => setProductOpen(true)}
@@ -146,4 +178,10 @@ export default function Drafter({ items }: { items: Item[] }) {
       <ProductPanel product={item.product} flagged={item.flagged} open={productOpen} onClose={() => setProductOpen(false)} />
     </div>
   );
+}
+
+function message(e: unknown) {
+  return e instanceof Error && !(e instanceof TypeError) && e.message
+    ? e.message
+    : "Couldn't reach the app's server. Check that it's running, then try again.";
 }

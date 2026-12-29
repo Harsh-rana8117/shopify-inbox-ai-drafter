@@ -53,6 +53,8 @@ button:disabled { cursor: default; }
 .badge.answered { background: #cdfee1; color: #0c5132; }
 .badge.partly_answered { background: #ffef9d; color: #4f4700; }
 .badge.needs_merchant { background: #d5ebff; color: #003a5a; }
+.badge.ai_draft_sent_unchanged { background: #cdfee1; color: #0c5132; }
+.badge.ai_draft_sent_edited { background: #d5ebff; color: #003a5a; }
 .badge.safety { background: #ffe6c9; color: #5e4200; }
 
 /* Buttons */
@@ -96,6 +98,10 @@ button:disabled { cursor: default; }
 .draft-text:focus-visible { background: #fff; }
 @keyframes reveal { from { mask-position: 0 100%; } }
 .draft-warnings { margin: 0 16px 12px; padding: 9px 12px; border-radius: 8px; background: #fee9e8; color: #8e1f0b; font-size: 13px; }
+.suggestion { padding: 12px 16px; border-top: 1px solid var(--line); font-size: 13px; }
+.suggestion h3 { font-size: 13px; }
+.suggestion p { margin-top: 3px; color: var(--muted); }
+.suggestion blockquote { margin: 8px 0 10px; padding-left: 10px; border-left: 2px solid var(--line); line-height: 1.5; }
 .draft-card details { border-top: 1px solid var(--line); font-size: 13px; }
 .draft-card summary { padding: 10px 16px; font-weight: 600; cursor: pointer; }
 .draft-card summary:hover { background: var(--hover); }
@@ -103,7 +109,9 @@ button:disabled { cursor: default; }
 .draft-card summary span { color: var(--muted); font-weight: 450; margin-left: 3px; }
 .draft-card details ul { padding: 0 16px 12px 31px; display: grid; gap: 5px; color: #4a4a4a; overflow-wrap: anywhere; }
 .draft-card details b { font-weight: 600; text-transform: capitalize; }
-.draft-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--hover); }
+.draft-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--hover); }
+.draft-foot > :first-child { margin-right: auto; }
+.off { padding: 0 24px 24px; text-align: center; }
 
 .earlier { max-width: 86%; padding: 10px 14px 6px; border-radius: 14px; border: 1px solid var(--line); color: var(--muted); }
 

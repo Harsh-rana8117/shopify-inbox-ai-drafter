@@ -18,7 +18,7 @@ let pending = questions.map((q) => q.id).filter((id) => !savedGrade(id));
 
 // OpenRouter's free models have a daily limit. Only start what today's requests can finish: up to
 // two for a new draft, plus one if the judge is also a free OpenRouter model.
-const draftCost = GEMINI_DRAFTER ? 0 : !process.env.OPENROUTER_MODEL || process.env.OPENROUTER_MODEL.endsWith(":free") ? 2 : 0;
+const draftCost = !GEMINI_DRAFTER && process.env.OPENROUTER_DRAFTER_MODEL?.endsWith(":free") ? 2 : 0;
 const judgeCost = JUDGE_MODEL.endsWith(":free") ? 1 : 0;
 const cost = (id) => (savedReply(id) ? 0 : draftCost) + judgeCost;
 const usesFree = draftCost + judgeCost > 0;

@@ -11,3 +11,6 @@ next-env.d.ts
 
 # grading cache (the report itself is committed)
 eval/.cache/
+
+# full pilot drafts (the event log itself is committed)
+pilot/.cache/

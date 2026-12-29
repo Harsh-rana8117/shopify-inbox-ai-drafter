@@ -39,3 +39,22 @@ export type DraftResult = {
   toConfirm: string[];
   warnings: string[];
 };
+
+export type Outcome = "ai_draft_sent_unchanged" | "ai_draft_sent_edited" | "ai_draft_discarded";
+
+/** One pilot event, exactly as the tracking plan spells it. */
+export type PilotEvent = {
+  event: "ai_draft_created" | Outcome;
+  question_id: string;
+  product_id: string;
+  timestamp: string;
+  draft_text: string;
+  sent_text: string | null;
+  model_id: string;
+  "$feature/inbox-ai-reply-drafter": true;
+};
+
+/** Claude's suggested decision, shown to the merchant as a guide. It never logs anything. */
+export type Suggestion = { edited: boolean; text: string; reason?: string };
+
+export type SavedDraft = { result: DraftResult; logged: boolean; outcome?: Outcome; sentText: string | null };

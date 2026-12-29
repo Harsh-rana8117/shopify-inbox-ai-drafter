@@ -27,14 +27,13 @@ const hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 
 const source = (files) => files.map((f) => readFileSync(f, "utf8")).join("\n");
 
 /** Set when Gemini writes the replies (see lib/model.ts). */
-export const GEMINI_DRAFTER = process.env.GOOGLE_GENERATIVE_AI_API_KEY
-  ? `google/${process.env.GEMINI_MODEL || "gemini-3.5-flash-lite"}`
-  : null;
+const DRAFTER = process.env.OPENROUTER_DRAFTER_MODEL ?? "";
+export const GEMINI_DRAFTER = process.env.GOOGLE_GENERATIVE_AI_API_KEY && DRAFTER.startsWith("google/") ? DRAFTER : null;
 
 /** Changes when the drafter changes, so old replies aren't graded as new ones. */
 export const DRAFTER_VERSION = hash(
   source(["app/api/draft/route.ts", "lib/analyse.ts", "lib/check.ts", "lib/prompt.ts", "lib/catalog.ts", "lib/model.ts"]) +
-    (GEMINI_DRAFTER ?? process.env.OPENROUTER_MODEL ?? ""),
+    DRAFTER,
 );
 export const JUDGE_VERSION = hash(source(["eval/judge.mjs"]) + (process.env.JUDGE_MODEL ?? ""));
 

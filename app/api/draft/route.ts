@@ -4,8 +4,9 @@ import { analyse } from "@/lib/analyse";
 import { findQuestion } from "@/lib/catalog";
 import { checkReply } from "@/lib/check";
 import { drafter } from "@/lib/model";
+import { capture, once, pilotOn, saveDraft, savedDrafts } from "@/lib/pilot";
 import { buildPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
-import type { DraftResult, Status } from "@/lib/types";
+import type { DraftResult, Question, Status } from "@/lib/types";
 
 export const maxDuration = 120;
 
@@ -26,21 +27,35 @@ const bodySchema = z.object({
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
 export async function POST(request: Request) {
-  const ai = drafter();
-  if (!ai) return fail("No AI key found. Add GOOGLE_GENERATIVE_AI_API_KEY to .env.local and restart the server.", 500);
-
   // The question and product page always come from the CSVs, never the browser.
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   if (!body.success) return fail("That request is too long or incomplete. Shorten it and try again.", 400);
   const found = findQuestion(body.data.questionId);
   if (!found) return fail("That question isn't in the questions file.", 404);
 
-  const { question, product } = found;
+  // The pilot flag comes before everything else: if it's off, no draft and no event.
+  if (!(await pilotOn())) return fail("The reply drafter is off for this store.", 403);
+  const done = await once(found.question.id, () => draftOnce(request, found, body.data));
+  return done ?? fail("A draft for this question is already being written.", 409);
+}
+
+/** The tracking plan counts one draft per question, so a second request gets the same draft back. */
+async function draftOnce(
+  request: Request,
+  { question, product }: NonNullable<ReturnType<typeof findQuestion>>,
+  ask: z.infer<typeof bodySchema>,
+) {
+  const saved = savedDrafts()[question.id];
+  if (saved?.logged) return Response.json(saved.result);
+  if (saved) return logDraft(question, saved.result); // written earlier, but PostHog never confirmed it
+
+  const ai = drafter();
+  if (!ai) return fail("The model isn't set up. Add OPENROUTER_DRAFTER_MODEL and its key to .env.local, then restart the server.", 500);
   const analysis = analyse(question, product);
-  const prompt = buildPrompt(question, product, analysis, body.data);
+  const prompt = buildPrompt(question, product, analysis, ask);
 
   const generate = async (text: string) => {
-    const { output, response } = await generateText({
+    const { output } = await generateText({
       model: ai.model,
       system: SYSTEM_PROMPT,
       prompt: text,
@@ -49,9 +64,8 @@ export async function POST(request: Request) {
       maxRetries: 2,
       abortSignal: AbortSignal.any([request.signal, AbortSignal.timeout(55_000)]),
     });
-    console.log(`Drafted ${question.id} with ${response.modelId}`);
-    const model = ai.name === "openrouter" ? response.modelId : ai.name;
-    return { ...output, model, problems: checkReply(output.reply, question, product, analysis) };
+    console.log(`Drafted ${question.id} with ${ai.name}`);
+    return { ...output, problems: checkReply(output.reply, question, product, analysis) };
   };
 
   try {
@@ -82,9 +96,9 @@ export async function POST(request: Request) {
     if (!toConfirm.length) toConfirm.push(...analysis.notOnPage);
 
     const result: DraftResult = {
-      model: draft.model,
+      model: ai.name,
       status,
-      reply: draft.reply.trim(),
+      reply: draft.reply.replace(/\r\n?/g, "\n").trim(), // text boxes only keep \n, so a \r would look like an edit
       factsUsed,
       toConfirm,
       warnings: [
@@ -92,9 +106,21 @@ export async function POST(request: Request) {
         ...(dropped ? [`${dropped} quoted fact${dropped > 1 ? "s" : ""} didn't match the page and ${dropped > 1 ? "were" : "was"} removed.`] : []),
       ],
     };
-    return Response.json(result);
+    if (!result.reply) throw new Error("The model returned an empty reply");
+    saveDraft(question.id, result);
+    return await logDraft(question, result);
   } catch (error) {
     console.error("Draft failed:", error instanceof Error ? `${error.name}: ${error.message}` : error);
     return fail("The model didn't return a usable draft. It may be busy or out of free requests. Try again in a minute.", 502);
+  }
+}
+
+async function logDraft(question: Question, result: DraftResult) {
+  try {
+    await capture("ai_draft_created", question, result, null);
+    return Response.json(result);
+  } catch (error) {
+    console.error("PostHog didn't accept the event:", error instanceof Error ? error.message : error);
+    return fail("The draft is written, but PostHog didn't confirm it. Try again to log it.", 502);
   }
 }
